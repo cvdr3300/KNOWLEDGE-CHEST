@@ -1,0 +1,2307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Knowledge Chests</title>
+    <script type="text/javascript" src="https://gc.kis.v2.scr.kaspersky-labs.com/FD126C42-EBFA-4E12-B309-BB3FDD723AC1/main.js?attr=kH3_2nfkpUrCtJ9ndh78hrIj9NLPVMiV3G7U1WdbSSI32DXIjpNlBT4ZQ3ymjwweZiwlfh2OuZjfE29JR3ED-gRVZwGg5sE29H0GXMvurzzphKsv_U5KN3AaIb2OOmiY3CJP8J70ulJ8_CdR7m2XtqVx2sKi8F-IO7CS-AUCZnWi7qh2QEMsPhgH0V71ZLM1dl2W2zDMhEUFoIbJ1mDh-3alm66xGUIbEjyAFlyFIl70UqBXQzMb3ajT-1ZR6dqGr0O1mXuCD44nCxgCCWjG-B830g6UDbpixXFKEHoGeHErebS_zIRuf7MjfjSD8-rc6TwCM4z2KwRe0Z-7YjhrDQ" charset="UTF-8"></script><link rel="stylesheet" crossorigin="anonymous" href="https://gc.kis.v2.scr.kaspersky-labs.com/E3E8934C-235A-4B0E-825A-35A08381A191/abn/main.css?attr=aHR0cHM6Ly9jb250cmlidXRpb24udXNlcmNvbnRlbnQuZ29vZ2xlLmNvbS9kb3dubG9hZD9jPUNneGlZWEprWDNOMGIzSmhaMlVTVUJJTmNtVnpjRzl1YzJWZlpHRjBZUm9fQ2pBMk5URTRNVFkzTkRjME9XSXlZekF4TURBd05qWXpZV1JtWlRRNE9UQmxaVEExWm1VM01UazVZVEl6T0RBeU56QVNDeElIRUltU2pmS19FeGdCJmZpbGVuYW1lPWluZGV4Lmh0bWwmb3BpPTEwMzEzNTA1MCZwbGk9MQ"/><style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            background-color: #000000;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        }
+        canvas {
+            display: block;
+            background-color: #000000;
+            box-shadow: 0 0 40px rgba(0, 0, 0, 0.9);
+        }
+    </style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+
+<script>
+(() => {
+    "use strict";
+
+    // ===================== CONSTANTS =====================
+    const GAME_WIDTH = 960;
+    const GAME_HEIGHT = 576;
+    const TILE = 32;
+    const MAX_LIVES = 3;
+    const MESSAGE_TIME_MS = 2500;
+    const TIP_TIME_MS = 7000;
+
+    const PLAYER_WIDTH = 20;
+    const PLAYER_HEIGHT = 30;
+    const COLOR_P1 = "#64afff";
+    const COLOR_P2 = "#ff7d4b";
+
+    const WALK_SPEED = 3.5;
+    const GRAVITY = 0.5;
+    const JUMP_SPEED = -11;
+    const MAX_FALL_SPEED = 12;
+    const STEP_UP = 10;
+
+    const ROCK_SIZE = 30;
+    const SEESAW_HALF_LENGTH = 96;
+    const SEESAW_PIVOT_HEIGHT = 40;
+    const SEESAW_MAX_ANGLE = Math.asin(SEESAW_PIVOT_HEIGHT / SEESAW_HALF_LENGTH);
+    const SEESAW_SPEED = 0.05;
+
+    const GATE_SPEED = 1 / 20;
+    const GATE_CLOSE_DELAY = 45;
+    const DOOR_SPEED = 1 / 25;
+    const LEVER_HANDLE_SPEED = 0.2;
+
+    const State = {
+        MENU: 0,
+        PLAYING: 1,
+        QUESTION: 2,
+        EXITING: 3,
+        LEVEL_COMPLETE: 4
+    };
+
+    // ===================== MECHANISM COLORS =====================
+    function mechanismColor(letter) {
+        switch (letter.toUpperCase()) {
+            case "A": return "#b978ff";
+            case "B": return "#46d7c8";
+            case "X": return "#fac83c";
+            case "Y": return "#ff78be";
+            default: return "#808080";
+        }
+    }
+
+    function mechanismColorName(letter) {
+        switch (letter.toUpperCase()) {
+            case "A": return "purple";
+            case "B": return "turquoise";
+            case "X": return "gold";
+            case "Y": return "pink";
+            default: return "grey";
+        }
+    }
+
+    function hexToRgba(hex, alpha) {
+        const clean = hex.replace("#", "");
+        const r = parseInt(clean.substring(0, 2), 16);
+        const g = parseInt(clean.substring(2, 4), 16);
+        const b = parseInt(clean.substring(4, 6), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function darkenHex(hex, factor = 0.7) {
+        const clean = hex.replace("#", "");
+        const r = Math.max(0, Math.floor(parseInt(clean.substring(0, 2), 16) * factor));
+        const g = Math.max(0, Math.floor(parseInt(clean.substring(2, 4), 16) * factor));
+        const b = Math.max(0, Math.floor(parseInt(clean.substring(4, 6), 16) * factor));
+        return `rgb(${r}, ${g}, ${b})`;
+    }
+
+    function brightenHex(hex, factor = 1.28) {
+        const clean = hex.replace("#", "");
+        const r = Math.min(255, Math.floor(parseInt(clean.substring(0, 2), 16) * factor));
+        const g = Math.min(255, Math.floor(parseInt(clean.substring(2, 4), 16) * factor));
+        const b = Math.min(255, Math.floor(parseInt(clean.substring(4, 6), 16) * factor));
+        return `rgb(${r}, ${g}, ${b})`;
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+        const radius = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.arcTo(x + w, y, x + w, y + h, radius);
+        ctx.arcTo(x + w, y + h, x, y + h, radius);
+        ctx.arcTo(x, y + h, x, y, radius);
+        ctx.arcTo(x, y, x + w, y, radius);
+        ctx.closePath();
+    }
+
+    function rectIntersects(a, b) {
+        return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function overlaps(ax, ay, aw, ah, bx, by, bw, bh) {
+        return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+    }
+
+    function drawStar8(ctx, cx, cy, radius) {
+        ctx.beginPath();
+        for (let i = 0; i < 16; i++) {
+            const r = (i % 2 === 0) ? radius : radius * 0.765;
+            const angle = Math.PI / 8 + i * Math.PI / 8;
+            const px = cx + r * Math.cos(angle);
+            const py = cy + r * Math.sin(angle);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+    }
+
+    function wrapText(ctx, text, maxWidth) {
+        const words = text.split(" ");
+        const lines = [];
+        let line = "";
+        for (const word of words) {
+            const tryLine = line === "" ? word : line + " " + word;
+            if (ctx.measureText(tryLine).width > maxWidth && line !== "") {
+                lines.push(line);
+                line = word;
+            } else {
+                line = tryLine;
+            }
+        }
+        if (line !== "") lines.push(line);
+        return lines;
+    }
+
+    function keyLabel(code) {
+        switch (code) {
+            case "ArrowLeft": return "←";
+            case "ArrowRight": return "→";
+            case "ArrowUp": return "↑";
+            case "ArrowDown": return "↓";
+            case "KeyA": return "A";
+            case "KeyD": return "D";
+            case "KeyW": return "W";
+            case "KeyS": return "S";
+            default: return code;
+        }
+    }
+
+    // ===================== INPUT HANDLER =====================
+    class InputHandler {
+        constructor() {
+            this.pressed = new Set();
+            this.justPressed = new Set();
+            window.addEventListener("keydown", (e) => {
+                if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+                    e.preventDefault();
+                }
+                if (e.code === "F11") {
+                    e.preventDefault();
+                }
+                if (!this.pressed.has(e.code)) {
+                    this.pressed.add(e.code);
+                    this.justPressed.add(e.code);
+                }
+            });
+            window.addEventListener("keyup", (e) => {
+                this.pressed.delete(e.code);
+            });
+            window.addEventListener("blur", () => {
+                this.releaseAll();
+            });
+        }
+        isPressed(code) {
+            return this.pressed.has(code);
+        }
+        wasJustPressed(code) {
+            return this.justPressed.has(code);
+        }
+        endFrame() {
+            this.justPressed.clear();
+        }
+        releaseAll() {
+            this.pressed.clear();
+            this.justPressed.clear();
+        }
+    }
+
+    // ===================== QUESTION & BANK =====================
+    class Question {
+        constructor(text, options, correctIndex) {
+            this.text = text;
+            this.options = options;
+            this.correctIndex = correctIndex;
+        }
+        isCorrect(index) {
+            return index === this.correctIndex;
+        }
+        getCorrectAnswer() {
+            return this.options[this.correctIndex];
+        }
+        shuffledCopy() {
+            const order = this.options.map((_, i) => i);
+            for (let i = order.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [order[i], order[j]] = [order[j], order[i]];
+            }
+            const newOptions = new Array(this.options.length);
+            let newCorrect = 0;
+            for (let newPos = 0; newPos < order.length; newPos++) {
+                const oldPos = order[newPos];
+                newOptions[newPos] = this.options[oldPos];
+                if (oldPos === this.correctIndex) newCorrect = newPos;
+            }
+            return new Question(this.text, newOptions, newCorrect);
+        }
+    }
+
+    class QuestionBank {
+        constructor() {
+            this.allQuestions = [];
+            this.remaining = [];
+            this.add("How many surahs are there in the Qur'an?", "114", "110", "120", "99");
+            this.add("Into how many juz (parts) is the Qur'an divided?", "30", "20", "40", "114");
+            this.add("How many pillars of faith (iman) are there?", "6", "5", "4", "7");
+            this.add("How many pillars of Islam are there?", "5", "6", "4", "3");
+            this.add("How many daily prayers do Muslims perform?", "5", "3", "4", "6");
+            this.add("What is the first surah of the Qur'an?", "Al-Fatiha", "Al-Baqarah", "Al-Ikhlas", "An-Nas");
+            this.add("What is the longest surah of the Qur'an?", "Al-Baqarah", "Al-Fatiha", "Ya-Sin", "Al-Mulk");
+            this.add("What is the last surah of the Qur'an?", "An-Nas", "Al-Falaq", "Al-Ikhlas", "Al-Fatiha");
+            this.add("What is the shortest surah of the Qur'an?", "Al-Kawthar", "Al-Ikhlas", "Al-Fatiha", "An-Nas");
+            this.add("In which language was the Qur'an revealed?", "Arabic", "Persian", "Turkish", "Hebrew");
+            this.add("In which city was Prophet Muhammad (pbuh) born?", "Mecca", "Medina", "Jerusalem", "Taif");
+            this.add("What is the Prophet's migration from Mecca to Medina called?", "Hijrah", "Mi'raj", "Conquest", "Revelation");
+            this.add("In which year did the Hijrah take place?", "622", "610", "632", "571");
+            this.add("In which cave did the first revelation come?", "Hira", "Thawr", "Kahf", "Uhud");
+            this.add("The first revealed verses begin with the command \"Read!\". Which surah are they in?", "Al-Alaq", "Al-Fatiha", "Al-Baqarah", "Al-Kawthar");
+            this.add("Which angel brought the revelation to the prophets?", "Jibril (Gabriel)", "Mikail", "Israfil", "Azrail");
+            this.add("Which angel will blow the trumpet (Sur) on the Day of Judgment?", "Israfil", "Jibril", "Mikail", "Azrail");
+            this.add("Which obligatory act of worship is performed during Ramadan?", "Fasting", "Hajj", "Sacrifice (Qurban)", "Zakat");
+            this.add("In which city is the Kaaba?", "Mecca", "Medina", "Jerusalem", "Damascus");
+            this.add("In which city is Masjid al-Aqsa?", "Jerusalem", "Mecca", "Medina", "Damascus");
+            this.add("What was the first qibla (prayer direction) of the Muslims?", "Masjid al-Aqsa", "The Kaaba", "Masjid an-Nabawi", "Quba Mosque");
+            this.add("In which city is the grave of the Prophet?", "Medina", "Mecca", "Jerusalem", "Taif");
+            this.add("What was the name of the Prophet's mother?", "Amina", "Khadijah", "Halimah", "Fatimah");
+            this.add("What was the name of the Prophet's father?", "Abdullah", "Abd al-Muttalib", "Abu Talib", "Hamza");
+            this.add("What was the name of the Prophet's grandfather?", "Abd al-Muttalib", "Abu Talib", "Abdullah", "Hamza");
+            this.add("Who was the Prophet's wet nurse?", "Halimah", "Amina", "Khadijah", "Aisha");
+            this.add("Who was the first woman to believe in the Prophet?", "Khadijah", "Aisha", "Fatimah", "Zaynab");
+            this.add("Which of these is one of the pillars of Islam?", "Giving zakat", "Believing in angels", "Believing in holy books", "Believing in the Hereafter");
+            this.add("Which of these is one of the pillars of faith?", "Believing in angels", "Praying", "Fasting", "Going on Hajj");
+            this.add("Which holy book was revealed to Prophet Musa (Moses)?", "Torah (Tawrat)", "Psalms (Zabur)", "Gospel (Injil)", "Qur'an");
+            this.add("Which holy book was revealed to Prophet Dawud (David)?", "Psalms (Zabur)", "Torah (Tawrat)", "Gospel (Injil)", "Qur'an");
+            this.add("Which holy book was revealed to Prophet Isa (Jesus)?", "Gospel (Injil)", "Torah (Tawrat)", "Psalms (Zabur)", "Qur'an");
+            this.add("Which cleansing is done instead of wudu when there is no water?", "Tayammum", "Ghusl", "Masah", "Istinja");
+            this.add("What do we call a person who has memorized the whole Qur'an?", "Hafiz", "Imam", "Muezzin", "Khatib");
+            this.add("What do we call the person who recites the adhan (call to prayer)?", "Muezzin", "Imam", "Hafiz", "Preacher");
+            this.add("What is the charity given to the needy before Eid al-Fitr called?", "Fitrah (Zakat al-Fitr)", "Zakat", "Qurban", "Ushr");
+            this.add("Which surah begins with \"Qul huwa Allahu ahad\" and tells about the oneness of Allah?", "Al-Ikhlas", "Al-Falaq", "An-Nas", "Al-Kafirun");
+        }
+        add(text, correct, w1, w2, w3) {
+            this.allQuestions.push(new Question(text, [correct, w1, w2, w3], 0));
+        }
+        next() {
+            if (this.remaining.length === 0) {
+                this.remaining = this.allQuestions.slice();
+                for (let i = this.remaining.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [this.remaining[i], this.remaining[j]] = [this.remaining[j], this.remaining[i]];
+                }
+            }
+            const q = this.remaining.pop();
+            return q.shuffledCopy();
+        }
+    }
+
+    // ===================== ENTITIES =====================
+    class Chest {
+        constructor(tileX, tileY) {
+            this.bounds = { x: tileX + 4, y: tileY + TILE - 20, w: 24, h: 20 };
+            this.openState = false;
+        }
+        isOpen() { return this.openState; }
+        open() { this.openState = true; }
+        isPlayerNear(pb) {
+            const reach = {
+                x: this.bounds.x - 12,
+                y: this.bounds.y - 16,
+                w: this.bounds.w + 24,
+                h: this.bounds.h + 16
+            };
+            return rectIntersects(reach, pb);
+        }
+        draw(ctx) {
+            const { x, y, w, h } = this.bounds;
+            if (!this.openState) {
+                ctx.fillStyle = "rgb(150, 90, 40)";
+                ctx.fillRect(x, y, w, h);
+                ctx.fillStyle = "rgb(110, 62, 25)";
+                ctx.fillRect(x, y, w, 7);
+                ctx.strokeStyle = "rgb(70, 40, 15)";
+                ctx.lineWidth = 1;
+                ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+                ctx.beginPath();
+                ctx.moveTo(x, y + 7.5);
+                ctx.lineTo(x + w, y + 7.5);
+                ctx.stroke();
+                ctx.fillStyle = "rgb(200, 160, 60)";
+                ctx.fillRect(x + 3, y, 3, h);
+                ctx.fillRect(x + w - 5, y, 3, h);
+                ctx.fillStyle = "rgb(245, 205, 60)";
+                ctx.fillRect(x + w / 2 - 3, y + 4, 6, 8);
+            } else {
+                ctx.fillStyle = "rgb(40, 22, 8)";
+                ctx.fillRect(x, y + 2, w, 7);
+                ctx.fillStyle = "rgb(150, 90, 40)";
+                ctx.fillRect(x, y + 8, w, h - 8);
+                ctx.fillStyle = "rgb(110, 62, 25)";
+                ctx.fillRect(x, y - 8, w, 9);
+                ctx.strokeStyle = "rgb(70, 40, 15)";
+                ctx.lineWidth = 1;
+                ctx.strokeRect(x + 0.5, y + 2.5, w, h - 2);
+                ctx.strokeRect(x + 0.5, y - 7.5, w, 9);
+            }
+        }
+    }
+
+    class Gate {
+        constructor(letter, color) {
+            this.letter = letter;
+            this.color = color;
+            this.tiles = [];
+            this.openAmount = 0;
+            this.shouldBeOpen = false;
+            this.closeTimer = 0;
+        }
+        addTile(rect) { this.tiles.push(rect); }
+        isBlocking() { return this.openAmount < 0.5; }
+        setShouldBeOpen(open) { this.shouldBeOpen = open; }
+        update(bodies) {
+            if (this.shouldBeOpen) {
+                this.closeTimer = GATE_CLOSE_DELAY;
+                this.openAmount = Math.min(1, this.openAmount + GATE_SPEED);
+            } else if (this.closeTimer > 0) {
+                this.closeTimer--;
+            } else {
+                const next = Math.max(0, this.openAmount - GATE_SPEED);
+                const wouldBlock = next < 0.5 && this.openAmount >= 0.5;
+                if (wouldBlock) {
+                    for (const body of bodies) {
+                        if (this.touches(body)) return;
+                    }
+                }
+                this.openAmount = next;
+            }
+        }
+        touches(r) {
+            for (const t of this.tiles) {
+                if (rectIntersects(t, r)) return true;
+            }
+            return false;
+        }
+        draw(ctx) {
+            const darker = darkenHex(this.color, 0.7);
+            for (const t of this.tiles) {
+                ctx.fillStyle = hexToRgba(this.color, 60 / 255);
+                ctx.fillRect(t.x + 2, t.y, t.w - 4, t.h);
+                const barLength = Math.round(t.h * (1 - this.openAmount));
+                if (barLength > 0) {
+                    ctx.strokeStyle = "rgb(55, 55, 65)";
+                    ctx.lineWidth = 3;
+                    for (let bx = t.x + 6; bx < t.x + t.w - 2; bx += 7) {
+                        ctx.beginPath();
+                        ctx.moveTo(bx, t.y);
+                        ctx.lineTo(bx, t.y + barLength);
+                        ctx.stroke();
+                    }
+                    ctx.fillStyle = this.color;
+                    ctx.fillRect(t.x + 3, t.y + barLength - 4, t.w - 6, 4);
+                    ctx.lineWidth = 1;
+                }
+                ctx.fillStyle = darker;
+                ctx.fillRect(t.x, t.y, 2, t.h);
+                ctx.fillRect(t.x + t.w - 2, t.y, 2, t.h);
+            }
+        }
+    }
+
+    class PressurePlate {
+        constructor(tileX, tileY, letter, color) {
+            this.bounds = { x: tileX + 3, y: tileY + TILE - 7, w: TILE - 6, h: 7 };
+            this.letter = letter;
+            this.color = color;
+            this.pressed = false;
+        }
+        update(bodies) {
+            this.pressed = false;
+            for (const body of bodies) {
+                if (rectIntersects(this.bounds, body)) {
+                    this.pressed = true;
+                }
+            }
+        }
+        draw(ctx) {
+            const { x, y, w } = this.bounds;
+            ctx.fillStyle = hexToRgba(this.color, this.pressed ? 110 / 255 : 45 / 255);
+            ctx.beginPath();
+            ctx.ellipse(x + w / 2, y + 1, (w + 16) / 2, 9, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "rgb(40, 38, 40)";
+            ctx.fillRect(x - 2, y + 4, w + 4, 3);
+            if (this.pressed) {
+                ctx.fillStyle = brightenHex(this.color, 1.3);
+                ctx.fillRect(x + 1, y + 2, w - 2, 3);
+            } else {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(x + 1, y - 1, w - 2, 6);
+                ctx.strokeStyle = "#000";
+                ctx.lineWidth = 1;
+                ctx.strokeRect(x + 1.5, y - 0.5, w - 2, 6);
+            }
+        }
+    }
+
+    class Lever {
+        constructor(tileX, tileY, letter, color) {
+            this.bounds = { x: tileX + 6, y: tileY + 8, w: 20, h: 24 };
+            this.letter = letter;
+            this.color = color;
+            this.on = false;
+            this.handle = -1;
+        }
+        update(p1, p2) {
+            let switched = false;
+            for (const player of [p1, p2]) {
+                if (rectIntersects(player.getBounds(), this.bounds)) {
+                    if (!this.on && player.velocityX > 0) {
+                        this.on = true;
+                        switched = true;
+                    } else if (this.on && player.velocityX < 0) {
+                        this.on = false;
+                        switched = true;
+                    }
+                }
+            }
+            const target = this.on ? 1 : -1;
+            if (this.handle < target) {
+                this.handle = Math.min(target, this.handle + LEVER_HANDLE_SPEED);
+            } else if (this.handle > target) {
+                this.handle = Math.max(target, this.handle - LEVER_HANDLE_SPEED);
+            }
+            return switched;
+        }
+        draw(ctx) {
+            const { x, y, w, h } = this.bounds;
+            const baseY = y + h - 8;
+            const pivotX = x + w / 2;
+            if (this.on) {
+                ctx.fillStyle = hexToRgba(this.color, 80 / 255);
+                ctx.beginPath();
+                ctx.ellipse(x + w / 2, y + h / 2, (w + 16) / 2, (h + 12) / 2, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.fillStyle = "rgb(150, 140, 125)";
+            roundRect(ctx, x - 2, baseY, w + 4, 8, 2);
+            ctx.fill();
+            ctx.fillStyle = this.color;
+            ctx.fillRect(x, baseY + 3, w, 2);
+            const knobX = pivotX + Math.round(this.handle * 10);
+            const knobY = y + Math.round(Math.abs(this.handle) * 2);
+            ctx.strokeStyle = "rgb(200, 200, 210)";
+            ctx.lineWidth = 4;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(pivotX, baseY + 2);
+            ctx.lineTo(knobX, knobY + 6);
+            ctx.stroke();
+            ctx.lineWidth = 1;
+            ctx.fillStyle = this.color;
+            ctx.beginPath();
+            ctx.arc(knobX, knobY + 6, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#000";
+            ctx.stroke();
+        }
+    }
+
+    class Rock {
+        constructor(tileX, tileY) {
+            this.x = tileX + 1;
+            this.y = tileY + TILE - ROCK_SIZE;
+            this.velocityY = 0;
+            this.standingOn = null;
+        }
+        getCenterX() { return this.x + ROCK_SIZE / 2; }
+        getBounds() { return { x: Math.floor(this.x), y: Math.floor(this.y), w: ROCK_SIZE, h: ROCK_SIZE }; }
+        push(dx, level, blocker) {
+            const oldX = this.x;
+            this.x += dx;
+            const topRow = Math.floor(this.y / TILE);
+            const bottomRow = Math.floor((this.y + ROCK_SIZE - 0.01) / TILE);
+            if (dx > 0) {
+                const col = Math.floor((this.x + ROCK_SIZE - 0.01) / TILE);
+                for (let row = topRow; row <= bottomRow; row++) {
+                    if (level.isSolid(col, row)) {
+                        this.x = col * TILE - ROCK_SIZE;
+                        break;
+                    }
+                }
+            } else if (dx < 0) {
+                const col = Math.floor(this.x / TILE);
+                for (let row = topRow; row <= bottomRow; row++) {
+                    if (level.isSolid(col, row)) {
+                        this.x = (col + 1) * TILE;
+                        break;
+                    }
+                }
+            }
+            for (const other of level.rocks) {
+                if (other !== this && overlaps(this.x, this.y, ROCK_SIZE, ROCK_SIZE, other.x, other.y, ROCK_SIZE, ROCK_SIZE)) {
+                    this.x = (dx > 0) ? other.x - ROCK_SIZE : other.x + ROCK_SIZE;
+                }
+            }
+            if (blocker && overlaps(this.x, this.y, ROCK_SIZE, ROCK_SIZE, blocker.x, blocker.y, blocker.w, blocker.h)) {
+                this.x = (dx > 0) ? blocker.x - ROCK_SIZE : blocker.x + blocker.w;
+            }
+            for (const seesaw of level.seesaws) {
+                if (seesaw.blocksMove(oldX, this.x, this.y, ROCK_SIZE, ROCK_SIZE)) {
+                    this.x = oldX;
+                }
+            }
+            if ((dx > 0 && this.x < oldX) || (dx < 0 && this.x > oldX)) {
+                this.x = oldX;
+            }
+            return this.x - oldX;
+        }
+        update(level) {
+            const wasOn = this.standingOn;
+            this.standingOn = null;
+            this.velocityY = Math.min(this.velocityY + GRAVITY, MAX_FALL_SPEED);
+            this.y += this.velocityY;
+            const leftCol = Math.floor(this.x / TILE);
+            const rightCol = Math.floor((this.x + ROCK_SIZE - 0.01) / TILE);
+            const bottomRow = Math.floor((this.y + ROCK_SIZE - 0.01) / TILE);
+            for (let col = leftCol; col <= rightCol; col++) {
+                if (level.isSolid(col, bottomRow)) {
+                    this.y = bottomRow * TILE - ROCK_SIZE;
+                    this.velocityY = 0;
+                    break;
+                }
+            }
+            for (const other of level.rocks) {
+                if (other !== this && other.y > this.y && overlaps(this.x, this.y, ROCK_SIZE, ROCK_SIZE, other.x, other.y, ROCK_SIZE, ROCK_SIZE)) {
+                    this.y = other.y - ROCK_SIZE;
+                    this.velocityY = 0;
+                }
+            }
+            for (const seesaw of level.seesaws) {
+                const surface = seesaw.surfaceY(this.getCenterX());
+                if (Number.isNaN(surface)) continue;
+                const bottom = this.y + ROCK_SIZE;
+                const above = (seesaw === wasOn) ? 12 : 0.5;
+                if (bottom >= surface - above && bottom <= surface + STEP_UP) {
+                    this.y = surface - ROCK_SIZE;
+                    this.velocityY = 0;
+                    this.standingOn = seesaw;
+                }
+            }
+        }
+        draw(ctx) {
+            const rx = Math.round(this.x);
+            const ry = Math.round(this.y);
+            ctx.fillStyle = "rgb(118, 110, 100)";
+            roundRect(ctx, rx, ry, ROCK_SIZE, ROCK_SIZE, 6);
+            ctx.fill();
+            ctx.fillStyle = "rgb(150, 142, 130)";
+            roundRect(ctx, rx + 3, ry + 2, ROCK_SIZE - 8, 8, 4);
+            ctx.fill();
+            ctx.strokeStyle = "rgb(70, 64, 58)";
+            ctx.lineWidth = 2;
+            roundRect(ctx, rx, ry, ROCK_SIZE, ROCK_SIZE, 6);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(rx + 8, ry + 12);
+            ctx.lineTo(rx + 14, ry + 18);
+            ctx.lineTo(rx + 12, ry + 25);
+            ctx.moveTo(rx + 20, ry + 8);
+            ctx.lineTo(rx + 24, ry + 14);
+            ctx.stroke();
+            ctx.lineWidth = 1;
+        }
+    }
+
+    class Seesaw {
+        constructor(tileX, tileY) {
+            this.pivotX = tileX + TILE / 2;
+            this.floorY = tileY + TILE;
+            this.pivotY = this.floorY - SEESAW_PIVOT_HEIGHT;
+            this.angle = 0;
+        }
+        surfaceY(xPos) {
+            const halfWidth = SEESAW_HALF_LENGTH * Math.cos(this.angle);
+            if (Math.abs(xPos - this.pivotX) > halfWidth) return NaN;
+            return this.pivotY + (xPos - this.pivotX) * Math.tan(this.angle);
+        }
+        isUnder(bodyX, bodyY, width, height) {
+            const nearest = Math.max(bodyX, Math.min(this.pivotX, bodyX + width));
+            const surface = this.surfaceY(nearest);
+            if (Number.isNaN(surface)) return false;
+            return bodyY + height > surface + STEP_UP;
+        }
+        blocksMove(oldX, newX, bodyY, width, height) {
+            if (!this.isUnder(newX, bodyY, width, height)) return false;
+            const wasUnder = this.isUnder(oldX, bodyY, width, height);
+            const towardsMiddle = Math.abs(newX + width / 2 - this.pivotX) < Math.abs(oldX + width / 2 - this.pivotX);
+            return !wasUnder || towardsMiddle;
+        }
+        update(p1, p2, rocks) {
+            let left = 0, right = 0;
+            for (const p of [p1, p2]) {
+                if (p.standingOn === this) {
+                    if (p.getCenterX() < this.pivotX) left++;
+                    else right++;
+                }
+            }
+            for (const r of rocks) {
+                if (r.standingOn === this) {
+                    if (r.getCenterX() < this.pivotX) left++;
+                    else right++;
+                }
+            }
+            let target;
+            if (left === 0 && right === 0) target = 0;
+            else if (left > right) target = -SEESAW_MAX_ANGLE;
+            else if (right > left) target = SEESAW_MAX_ANGLE;
+            else target = this.angle;
+
+            if (this.angle < target) this.angle = Math.min(target, this.angle + SEESAW_SPEED);
+            else if (this.angle > target) this.angle = Math.max(target, this.angle - SEESAW_SPEED);
+        }
+        draw(ctx) {
+            ctx.fillStyle = "rgb(130, 122, 110)";
+            ctx.beginPath();
+            ctx.moveTo(this.pivotX - 16, this.floorY);
+            ctx.lineTo(this.pivotX + 16, this.floorY);
+            ctx.lineTo(this.pivotX, this.pivotY + 6);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = "rgb(80, 74, 66)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            ctx.save();
+            ctx.translate(this.pivotX, this.pivotY);
+            ctx.rotate(this.angle);
+            ctx.fillStyle = "rgb(150, 95, 45)";
+            ctx.fillRect(-SEESAW_HALF_LENGTH, 0, 2 * SEESAW_HALF_LENGTH, 9);
+            ctx.strokeStyle = "rgb(95, 58, 25)";
+            for (let bx = -SEESAW_HALF_LENGTH + 24; bx < SEESAW_HALF_LENGTH; bx += 24) {
+                ctx.beginPath();
+                ctx.moveTo(bx, 1);
+                ctx.lineTo(bx, 8);
+                ctx.stroke();
+            }
+            ctx.lineWidth = 2;
+            ctx.strokeRect(-SEESAW_HALF_LENGTH, 0, 2 * SEESAW_HALF_LENGTH, 9);
+            ctx.fillStyle = "rgb(200, 200, 210)";
+            ctx.fillRect(-SEESAW_HALF_LENGTH, 0, 5, 9);
+            ctx.fillRect(SEESAW_HALF_LENGTH - 5, 0, 5, 9);
+            ctx.fillStyle = "rgb(60, 55, 50)";
+            ctx.beginPath();
+            ctx.arc(0, 5, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+    }
+
+    class Player {
+        constructor(name, color, leftKey, rightKey, jumpKey, actionKey, startX, startY) {
+            this.name = name;
+            this.color = color;
+            this.leftKey = leftKey;
+            this.rightKey = rightKey;
+            this.jumpKey = jumpKey;
+            this.actionKey = actionKey;
+            this.startX = startX;
+            this.startY = startY;
+            this.respawn();
+        }
+        respawn() {
+            this.x = this.startX;
+            this.y = this.startY;
+            this.velocityX = 0;
+            this.velocityY = 0;
+            this.onGround = false;
+            this.facingRight = true;
+            this.walkFrame = 0;
+            this.alpha = 1;
+            this.standingOn = null;
+        }
+        enterDoor(door) {
+            this.velocityX = 0;
+            const targetX = door.x + door.w / 2 - PLAYER_WIDTH / 2;
+            const distance = targetX - this.x;
+            if (Math.abs(distance) > 1) {
+                this.x += Math.sign(distance) * 1.5;
+                this.facingRight = distance > 0;
+                this.walkFrame++;
+            } else {
+                this.x = targetX;
+                this.walkFrame = 0;
+            }
+            this.alpha = Math.max(0, this.alpha - 0.025);
+        }
+        hasDisappeared() { return this.alpha <= 0; }
+        getCenterX() { return this.x + PLAYER_WIDTH / 2; }
+        getBounds() { return { x: Math.floor(this.x), y: Math.floor(this.y), w: PLAYER_WIDTH, h: PLAYER_HEIGHT }; }
+        update(input, level, other) {
+            const left = input.isPressed(this.leftKey);
+            const right = input.isPressed(this.rightKey);
+            const jump = input.isPressed(this.jumpKey);
+
+            this.velocityX = 0;
+            if (left && !right) {
+                this.velocityX = -WALK_SPEED;
+                this.facingRight = false;
+            }
+            if (right && !left) {
+                this.velocityX = WALK_SPEED;
+                this.facingRight = true;
+            }
+            if (jump && this.onGround) {
+                this.velocityY = JUMP_SPEED;
+                this.onGround = false;
+            }
+
+            this.moveHorizontally(level, other);
+            this.moveVertically(level);
+
+            if (this.onGround && this.velocityX !== 0) {
+                this.walkFrame++;
+            } else if (this.onGround) {
+                this.walkFrame = 0;
+            }
+        }
+        moveHorizontally(level, other) {
+            const oldX = this.x;
+            this.x += this.velocityX;
+            const topRow = Math.floor(this.y / TILE);
+            const bottomRow = Math.floor((this.y + PLAYER_HEIGHT - 0.01) / TILE);
+            if (this.velocityX > 0) {
+                const rightCol = Math.floor((this.x + PLAYER_WIDTH - 0.01) / TILE);
+                for (let row = topRow; row <= bottomRow; row++) {
+                    if (level.isSolid(rightCol, row)) {
+                        this.x = rightCol * TILE - PLAYER_WIDTH;
+                        break;
+                    }
+                }
+            } else if (this.velocityX < 0) {
+                const leftCol = Math.floor(this.x / TILE);
+                for (let row = topRow; row <= bottomRow; row++) {
+                    if (level.isSolid(leftCol, row)) {
+                        this.x = (leftCol + 1) * TILE;
+                        break;
+                    }
+                }
+            }
+            for (const rock of level.rocks) {
+                if (!overlaps(this.x, this.y, PLAYER_WIDTH, PLAYER_HEIGHT, rock.x, rock.y, ROCK_SIZE, ROCK_SIZE)) continue;
+                if (this.velocityX > 0) {
+                    rock.push(this.x + PLAYER_WIDTH - rock.x, level, other.getBounds());
+                    this.x = Math.min(this.x, rock.x - PLAYER_WIDTH);
+                } else if (this.velocityX < 0) {
+                    rock.push(-(rock.x + ROCK_SIZE - this.x), level, other.getBounds());
+                    this.x = Math.max(this.x, rock.x + ROCK_SIZE);
+                }
+            }
+            for (const seesaw of level.seesaws) {
+                if (seesaw.blocksMove(oldX, this.x, this.y, PLAYER_WIDTH, PLAYER_HEIGHT)) {
+                    this.x = oldX;
+                }
+            }
+        }
+        moveVertically(level) {
+            const wasOn = this.standingOn;
+            this.standingOn = null;
+            this.velocityY = Math.min(this.velocityY + GRAVITY, MAX_FALL_SPEED);
+            this.y += this.velocityY;
+            this.onGround = false;
+
+            const leftCol = Math.floor(this.x / TILE);
+            const rightCol = Math.floor((this.x + PLAYER_WIDTH - 0.01) / TILE);
+            if (this.velocityY > 0) {
+                const bottomRow = Math.floor((this.y + PLAYER_HEIGHT - 0.01) / TILE);
+                for (let col = leftCol; col <= rightCol; col++) {
+                    if (level.isSolid(col, bottomRow)) {
+                        this.y = bottomRow * TILE - PLAYER_HEIGHT;
+                        this.velocityY = 0;
+                        this.onGround = true;
+                        break;
+                    }
+                }
+            } else if (this.velocityY < 0) {
+                const topRow = Math.floor(this.y / TILE);
+                for (let col = leftCol; col <= rightCol; col++) {
+                    if (level.isSolid(col, topRow)) {
+                        this.y = (topRow + 1) * TILE;
+                        this.velocityY = 0;
+                        break;
+                    }
+                }
+            }
+
+            for (const rock of level.rocks) {
+                if (!overlaps(this.x, this.y, PLAYER_WIDTH, PLAYER_HEIGHT, rock.x, rock.y, ROCK_SIZE, ROCK_SIZE)) continue;
+                if (this.velocityY >= 0) {
+                    this.y = rock.y - PLAYER_HEIGHT;
+                    this.velocityY = 0;
+                    this.onGround = true;
+                } else {
+                    this.y = rock.y + ROCK_SIZE;
+                    this.velocityY = 0;
+                }
+            }
+
+            if (this.velocityY >= 0) {
+                for (const seesaw of level.seesaws) {
+                    const surface = seesaw.surfaceY(this.getCenterX());
+                    if (Number.isNaN(surface)) continue;
+                    const feet = this.y + PLAYER_HEIGHT;
+                    const above = (seesaw === wasOn) ? 12 : 0.5;
+                    if (feet >= surface - above && feet <= surface + STEP_UP) {
+                        this.y = surface - PLAYER_HEIGHT;
+                        this.velocityY = 0;
+                        this.onGround = true;
+                        this.standingOn = seesaw;
+                    }
+                }
+            }
+        }
+        draw(ctx) {
+            if (this.alpha <= 0) return;
+            ctx.save();
+            ctx.globalAlpha = this.alpha;
+            const cx = Math.round(this.x + PLAYER_WIDTH / 2);
+            const topY = Math.round(this.y);
+            const swing = this.onGround ? Math.sin(this.walkFrame * 0.35) * 6 : 6;
+
+            ctx.fillStyle = this.color;
+            ctx.strokeStyle = this.color;
+            ctx.lineWidth = 3;
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+
+            ctx.beginPath();
+            ctx.arc(cx, topY + 6, 6, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(cx, topY + 12);
+            ctx.lineTo(cx, topY + 21);
+            const handY = this.onGround ? topY + 19 : topY + 11;
+            ctx.moveTo(cx, topY + 14);
+            ctx.lineTo(cx - 7, handY + Math.trunc(swing / 3));
+            ctx.moveTo(cx, topY + 14);
+            ctx.lineTo(cx + 7, handY - Math.trunc(swing / 3));
+            ctx.moveTo(cx, topY + 21);
+            ctx.lineTo(cx - Math.trunc(swing), topY + PLAYER_HEIGHT - 1);
+            ctx.moveTo(cx, topY + 21);
+            ctx.lineTo(cx + Math.trunc(swing), topY + PLAYER_HEIGHT - 1);
+            ctx.stroke();
+
+            ctx.fillStyle = "#000";
+            const eyeX = this.facingRight ? cx + 2.5 : cx - 2.5;
+            ctx.beginPath();
+            ctx.arc(eyeX, topY + 4.5, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = this.color;
+            ctx.font = "bold 11px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(this.name, cx, topY - 4);
+            ctx.restore();
+        }
+    }
+
+    // ===================== LEVEL DATA =====================
+    const LEVEL_NAMES = [
+        "Level 1 - Chests and Doors",
+        "Level 2 - Pressure Plates",
+        "Level 3 - Rocks",
+        "Level 4 - Levers",
+        "Level 5 - The Seesaw",
+        "Level 6 - Rock and Seesaw",
+        "Level 7 - Two Gates",
+        "Level 8 - The High Lever",
+        "Level 9 - The Final Test"
+    ];
+
+    const LEVEL_TIPS = [
+        "Welcome! The board on the wall shows your keys. Open both chests, answer the questions, then walk into your own door.",
+        "NEW: While someone stands on a pressure plate, the gate of the same colour is open. Careful: green poison costs a life!",
+        "NEW: Walk into a rock to push it. A rock on a pressure plate keeps its gate open, so both of you can pass.",
+        "NEW: Walk through a lever to push it. Pushed to the right, it opens the gate of the same colour.",
+        "NEW: The heavier side of the seesaw goes down. One player holds one end down, the other walks up and jumps from the high end.",
+        "A rock is heavy too: push it onto the low end of the seesaw and it stays down. Then both of you can climb up.",
+        "Use everything you have learned: rocks, plates and levers. Think before you push!",
+        "The seesaw takes one of you up to a lever. Then work together to open the purple room.",
+        "The final test: a rock, plates, a seesaw and a lever. Good luck!"
+    ];
+
+    const LEVEL_MAPS = [
+        [
+            "##############################",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#......................C.....#",
+            "#.....................######.#",
+            "#............................#",
+            "#............................#",
+            "#...............####.........#",
+            "#............................#",
+            "#.12.....C.............D..E..#",
+            "##############################"
+        ],
+        [
+            "##############################",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#.........C..................#",
+            "#........######..............#",
+            "#............................#",
+            "#.......................D..E.#",
+            "#..............###..##########",
+            "#...................A........#",
+            "#.12....a...........A..a..C..#",
+            "############~~################"
+        ],
+        [
+            "##############################",
+            "#...............#............#",
+            "#...............#............#",
+            "#...............#............#",
+            "#...............#............#",
+            "#...............#............#",
+            "#...............#............#",
+            "#...............#............#",
+            "#...............#............#",
+            "#...............#............#",
+            "#....C..........#............#",
+            "#...#####.......#............#",
+            "#...............#............#",
+            "#...............B......C.....#",
+            "#.........####..B.....###....#",
+            "#...............B............#",
+            "#.12.R..b....C..B.........D.E#",
+            "###################~~#########"
+        ],
+        [
+            "##############################",
+            "#..............X.............#",
+            "#..............X.............#",
+            "#..............X.............#",
+            "#............C.X.....D...E...#",
+            "#...........##################",
+            "#............................#",
+            "#....x.......................#",
+            "#...#######..................#",
+            "#............................#",
+            "#............C...............#",
+            "#...........######...........#",
+            "#............................#",
+            "#............................#",
+            "#...................##########",
+            "#...................A........#",
+            "#.12....a...........A..a..C..#",
+            "############~~################"
+        ],
+        [
+            "##############################",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#.......C....................#",
+            "#....#####...................#",
+            "#............................#",
+            "#.C..........................#",
+            "####................C........#",
+            "#................######......#",
+            "#............................#",
+            "#...###......................#",
+            "#............................#",
+            "#.12...C....S............D.E.#",
+            "################~~############"
+        ],
+        [
+            "##############################",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#............................#",
+            "#....................C..D..E.#",
+            "#..................###########",
+            "#....C..............A........#",
+            "#...###.............A........#",
+            "#...................A........#",
+            "#.12...R.a...S...C..A.a...C..#",
+            "##################~~##########"
+        ],
+        [
+            "##############################",
+            "#............#........#......#",
+            "#............#........#......#",
+            "#............#........#......#",
+            "#............#........#......#",
+            "#............#........#......#",
+            "#............#........#......#",
+            "#............#.....C.x#......#",
+            "#............#.....####......#",
+            "#............#........#......#",
+            "#....C.......#.C......#......#",
+            "#...####.....#####....#......#",
+            "#............#........#......#",
+            "#............B........X......#",
+            "#........###.B.....###X......#",
+            "#............B........X......#",
+            "#b..12.R...C.B........X..D.E.#",
+            "################~~#####~######"
+        ],
+        [
+            "##############################",
+            "#.................#..........#",
+            "#.................#..........#",
+            "#.................#..........#",
+            "#.................#..........#",
+            "#.................#..........#",
+            "#.................#..........#",
+            "#.................#..........#",
+            "#.................#..........#",
+            "#.................#..C.......#",
+            "#..C..............#.###......#",
+            "#.####.........C.x#..........#",
+            "#..............####.......D.E#",
+            "#.................X.....######",
+            "#...###...........X...##A....#",
+            "#.................X.....A....#",
+            "#.12..R...S...a...X.....Aa.C.#",
+            "####################~~########"
+        ],
+        [
+            "##############################",
+            "#...........#...........#....#",
+            "#...........#...........#....#",
+            "#...........#...........#....#",
+            "#...........#...........#....#",
+            "#...........#...........#....#",
+            "#...........#...........#....#",
+            "#...........#...........#....#",
+            "#...........#...........#....#",
+            "#...........#...........#....#",
+            "#....C......#...........#....#",
+            "#..####.....#........C.x#....#",
+            "#...........#.......#####....#",
+            "#...........B.......A...X..C.#",
+            "#.......###.B.......A...X..###",
+            "#...........B.......A...X....#",
+            "#b.....R.12.Ba..S...Aa.CX.D.E#",
+            "##############~~#########~####"
+        ]
+    ];
+
+    // ===================== FALLBACK ATMOSPHERIC BACKGROUNDS =====================
+    function drawFallbackGameplayBackground(ctx) {
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, GAME_HEIGHT);
+        bgGrad.addColorStop(0, "#1c1f29");
+        bgGrad.addColorStop(0.5, "#252936");
+        bgGrad.addColorStop(1, "#161820");
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+        // Subtle stone arches
+        for (let i = 0; i < 4; i++) {
+            const ax = 120 + i * 240;
+            const ay = 130;
+            ctx.fillStyle = "rgba(15, 17, 23, 0.55)";
+            ctx.beginPath();
+            ctx.arc(ax, ay + 140, 88, Math.PI, 0);
+            ctx.lineTo(ax + 88, GAME_HEIGHT);
+            ctx.lineTo(ax - 88, GAME_HEIGHT);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = "rgba(130, 118, 98, 0.25)";
+            ctx.lineWidth = 5;
+            ctx.stroke();
+
+            // Glowing wall lanterns
+            const lx = ax - 120;
+            if (lx > 40 && lx < GAME_WIDTH - 40) {
+                const halo = ctx.createRadialGradient(lx, 240, 4, lx, 240, 56);
+                halo.addColorStop(0, "rgba(255, 195, 95, 0.35)");
+                halo.addColorStop(1, "rgba(255, 195, 95, 0)");
+                ctx.fillStyle = halo;
+                ctx.beginPath();
+                ctx.arc(lx, 240, 56, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = "#f2cf78";
+                ctx.fillRect(lx - 5, 230, 10, 18);
+                ctx.strokeStyle = "#3a2c1a";
+                ctx.lineWidth = 2;
+                ctx.strokeRect(lx - 5, 230, 10, 18);
+            }
+        }
+    }
+
+    function drawFallbackMenuBackground(ctx) {
+        const grad = ctx.createLinearGradient(0, 0, 0, GAME_HEIGHT);
+        grad.addColorStop(0, "#0b0d14");
+        grad.addColorStop(0.65, "#151a28");
+        grad.addColorStop(1, "#0d0b0a");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+        // Central pointed Islamic arch
+        const cx = GAME_WIDTH / 2;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(cx - 175, 450);
+        ctx.lineTo(cx - 175, 260);
+        ctx.quadraticCurveTo(cx - 170, 175, cx, 140);
+        ctx.quadraticCurveTo(cx + 170, 175, cx + 175, 260);
+        ctx.lineTo(cx + 175, 450);
+        ctx.closePath();
+        const skyGrad = ctx.createLinearGradient(0, 140, 0, 450);
+        skyGrad.addColorStop(0, "#101b33");
+        skyGrad.addColorStop(1, "#203354");
+        ctx.fillStyle = skyGrad;
+        ctx.fill();
+        ctx.strokeStyle = "#c8a055";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        // Mosque silhouette inside arch
+        ctx.fillStyle = "#0e121a";
+        ctx.beginPath();
+        ctx.arc(cx, 355, 68, Math.PI, 0);
+        ctx.fill();
+        ctx.fillRect(cx - 88, 355, 176, 95);
+        ctx.fillRect(cx - 105, 240, 16, 210);
+        ctx.fillRect(cx + 89, 240, 16, 210);
+        ctx.beginPath();
+        ctx.arc(cx - 97, 240, 8, Math.PI, 0);
+        ctx.arc(cx + 97, 240, 8, Math.PI, 0);
+        ctx.fill();
+
+        // Crescent moon
+        ctx.fillStyle = "#f5e6b8";
+        ctx.beginPath();
+        ctx.arc(cx + 95, 215, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#14223e";
+        ctx.beginPath();
+        ctx.arc(cx + 86, 210, 19, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Glowing golden chest at center
+        const chestGlow = ctx.createRadialGradient(cx, 392, 6, cx, 392, 95);
+        chestGlow.addColorStop(0, "rgba(255, 215, 110, 0.7)");
+        chestGlow.addColorStop(1, "rgba(255, 215, 110, 0)");
+        ctx.fillStyle = chestGlow;
+        ctx.beginPath();
+        ctx.arc(cx, 392, 95, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#8a5a26";
+        roundRect(ctx, cx - 44, 376, 88, 52, 6);
+        ctx.fill();
+        ctx.strokeStyle = "#f0c860";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = "#f7d469";
+        ctx.fillRect(cx - 44, 392, 88, 6);
+        ctx.fillRect(cx - 8, 396, 16, 16);
+        ctx.restore();
+    }
+
+    // ===================== LEVEL CLASS =====================
+    class Level {
+        constructor(name, mapLines) {
+            this.name = name;
+            this.rows = mapLines.length;
+            this.cols = mapLines[0].length;
+            this.solid = Array.from({ length: this.rows }, () => Array(this.cols).fill(false));
+            this.gateAt = Array.from({ length: this.rows }, () => Array(this.cols).fill(null));
+            this.pools = [];
+            this.chests = [];
+            this.gates = new Map();
+            this.plates = [];
+            this.levers = [];
+            this.rocks = [];
+            this.seesaws = [];
+            this.starts = [null, null];
+            this.doors = [null, null];
+            this.doorOpenAmount = [0, 0];
+            this.staticLayer = document.createElement("canvas");
+            this.staticLayer.width = GAME_WIDTH;
+            this.staticLayer.height = GAME_HEIGHT;
+
+            for (let r = 0; r < this.rows; r++) {
+                for (let c = 0; c < this.cols; c++) {
+                    const ch = mapLines[r][c];
+                    const x = c * TILE;
+                    const y = r * TILE;
+                    switch (ch) {
+                        case "#":
+                            this.solid[r][c] = true;
+                            break;
+                        case "~":
+                            this.pools.push({ x, y: y + 8, w: TILE, h: TILE - 8 });
+                            break;
+                        case "C":
+                            this.chests.push(new Chest(x, y));
+                            break;
+                        case "D":
+                            this.doors[0] = { x: x + 2, y: y - TILE + 4, w: TILE - 4, h: 2 * TILE - 4 };
+                            break;
+                        case "E":
+                            this.doors[1] = { x: x + 2, y: y - TILE + 4, w: TILE - 4, h: 2 * TILE - 4 };
+                            break;
+                        case "1":
+                            this.starts[0] = { x: x + (TILE - PLAYER_WIDTH) / 2, y: y + TILE - PLAYER_HEIGHT };
+                            break;
+                        case "2":
+                            this.starts[1] = { x: x + (TILE - PLAYER_WIDTH) / 2, y: y + TILE - PLAYER_HEIGHT };
+                            break;
+                        case "A": case "B": case "X": case "Y": {
+                            let gate = this.gates.get(ch);
+                            if (!gate) {
+                                gate = new Gate(ch, mechanismColor(ch));
+                                this.gates.set(ch, gate);
+                            }
+                            gate.addTile({ x, y, w: TILE, h: TILE });
+                            this.gateAt[r][c] = gate;
+                            break;
+                        }
+                        case "a": case "b": {
+                            const gChar = ch.toUpperCase();
+                            this.plates.push(new PressurePlate(x, y, gChar, mechanismColor(gChar)));
+                            break;
+                        }
+                        case "x": case "y": {
+                            const gChar = ch.toUpperCase();
+                            this.levers.push(new Lever(x, y, gChar, mechanismColor(gChar)));
+                            break;
+                        }
+                        case "R":
+                            this.rocks.push(new Rock(x, y));
+                            break;
+                        case "S":
+                            this.seesaws.push(new Seesaw(x, y));
+                            break;
+                    }
+                }
+            }
+        }
+        isWall(col, row) {
+            if (col < 0 || row < 0 || col >= this.cols || row >= this.rows) return true;
+            return this.solid[row][col];
+        }
+        isSolid(col, row) {
+            if (col < 0 || row < 0 || col >= this.cols || row >= this.rows) return true;
+            if (this.solid[row][col]) return true;
+            const gate = this.gateAt[row][col];
+            return gate !== null && gate.isBlocking();
+        }
+        touchesPool(pb) {
+            for (const pool of this.pools) {
+                if (rectIntersects(pool, pb)) return true;
+            }
+            return false;
+        }
+        updateMechanisms(p1, p2) {
+            for (const rock of this.rocks) rock.update(this);
+            for (const seesaw of this.seesaws) seesaw.update(p1, p2, this.rocks);
+            let switchedLever = null;
+            for (const lever of this.levers) {
+                if (lever.update(p1, p2)) switchedLever = lever;
+            }
+            const bodies = [p1.getBounds(), p2.getBounds()];
+            for (const rock of this.rocks) bodies.push(rock.getBounds());
+            for (const plate of this.plates) plate.update(bodies);
+            for (const gate of this.gates.values()) {
+                let open = false;
+                for (const plate of this.plates) {
+                    if (plate.letter === gate.letter && plate.pressed) open = true;
+                }
+                for (const lever of this.levers) {
+                    if (lever.letter === gate.letter && lever.on) open = true;
+                }
+                gate.setShouldBeOpen(open);
+                gate.update(bodies);
+            }
+            return switchedLever;
+        }
+        getKeyCount() {
+            let k = 0;
+            for (const c of this.chests) if (c.isOpen()) k++;
+            return k;
+        }
+        getChestCount() { return this.chests.length; }
+        isDoorOpen() { return this.getKeyCount() === this.getChestCount(); }
+        updateDoors(closeBehindPlayers) {
+            const target = (this.isDoorOpen() && !closeBehindPlayers) ? 1 : 0;
+            for (let i = 0; i < 2; i++) {
+                if (this.doorOpenAmount[i] < target) {
+                    this.doorOpenAmount[i] = Math.min(target, this.doorOpenAmount[i] + DOOR_SPEED);
+                } else if (this.doorOpenAmount[i] > target) {
+                    this.doorOpenAmount[i] = Math.max(target, this.doorOpenAmount[i] - DOOR_SPEED);
+                }
+            }
+        }
+        areDoorsFullyOpen() { return this.doorOpenAmount[0] >= 1 && this.doorOpenAmount[1] >= 1; }
+        areDoorsFullyClosed() { return this.doorOpenAmount[0] <= 0 && this.doorOpenAmount[1] <= 0; }
+
+        buildStaticLayer(bgImage) {
+            const ctx = this.staticLayer.getContext("2d");
+            ctx.clearRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+            if (bgImage && bgImage.complete && bgImage.naturalWidth > 0) {
+                ctx.drawImage(bgImage, 0, 0, GAME_WIDTH, GAME_HEIGHT);
+            } else {
+                drawFallbackGameplayBackground(ctx);
+            }
+            ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+            ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+            for (let r = 0; r < this.rows; r++) {
+                for (let c = 0; c < this.cols; c++) {
+                    if (this.solid[r][c]) this.drawStoneTile(ctx, c, r);
+                }
+            }
+        }
+        drawStoneTile(ctx, col, row) {
+            const x = col * TILE;
+            const y = row * TILE;
+            for (let half = 0; half < 2; half++) {
+                const by = y + half * 16;
+                const bRow = row * 2 + half;
+                if (bRow % 2 === 0) {
+                    this.drawBrick(ctx, x, by, 32, x, bRow, true);
+                } else {
+                    this.drawBrick(ctx, x, by, 16, x - 16, bRow, false);
+                    this.drawBrick(ctx, x + 16, by, 16, x + 16, bRow, true);
+                }
+            }
+            if (!this.isWall(col, row - 1)) {
+                ctx.fillStyle = "rgb(175, 160, 135)";
+                ctx.fillRect(x, y, TILE, 3);
+            }
+            ctx.fillStyle = "rgb(25, 22, 20)";
+            if (!this.isWall(col, row + 1)) ctx.fillRect(x, y + TILE - 2, TILE, 2);
+            if (!this.isWall(col - 1, row)) ctx.fillRect(x, y, 2, TILE);
+            if (!this.isWall(col + 1, row)) ctx.fillRect(x + TILE - 2, y, 2, TILE);
+        }
+        drawBrick(ctx, x, y, w, brickStartX, brickRow, mortarOnLeft) {
+            const val = brickStartX * 7349 + brickRow * 9151;
+            const seed = ((val % 23) + 23) % 23;
+            const shade = seed - 11;
+            ctx.fillStyle = `rgb(${96 + shade}, ${88 + shade}, ${78 + shade})`;
+            ctx.fillRect(x, y, w, 16);
+            ctx.fillStyle = `rgb(${120 + shade}, ${112 + shade}, ${100 + shade})`;
+            ctx.fillRect(x, y + 1, w, 2);
+            ctx.strokeStyle = "rgb(45, 41, 37)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(x, y + 0.5);
+            ctx.lineTo(x + w - 1, y + 0.5);
+            if (mortarOnLeft) {
+                ctx.moveTo(x + 0.5, y);
+                ctx.lineTo(x + 0.5, y + 15);
+            }
+            ctx.stroke();
+        }
+        draw(ctx, animationFrame) {
+            ctx.drawImage(this.staticLayer, 0, 0);
+            for (const pool of this.pools) {
+                ctx.fillStyle = "rgb(60, 175, 60)";
+                ctx.fillRect(pool.x, pool.y, pool.w, pool.h);
+                ctx.fillStyle = "rgb(150, 240, 120)";
+                ctx.fillRect(pool.x, pool.y, pool.w, 3);
+                for (let i = 0; i < 3; i++) {
+                    const bx = pool.x + ((Math.floor(animationFrame / 2) + i * 11) % (pool.w - 4));
+                    ctx.beginPath();
+                    ctx.arc(bx + 2, pool.y + 7 + (i % 2) * 6, 2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            for (const gate of this.gates.values()) gate.draw(ctx);
+            for (const plate of this.plates) plate.draw(ctx);
+            for (const lever of this.levers) lever.draw(ctx);
+            for (const seesaw of this.seesaws) seesaw.draw(ctx);
+            for (const rock of this.rocks) rock.draw(ctx);
+            this.drawDoorBack(ctx, 0, COLOR_P1);
+            this.drawDoorBack(ctx, 1, COLOR_P2);
+            for (const chest of this.chests) chest.draw(ctx);
+        }
+        drawDoorFronts(ctx) {
+            this.drawDoorFront(ctx, 0, COLOR_P1, "P1");
+            this.drawDoorFront(ctx, 1, COLOR_P2, "P2");
+        }
+        clipDoorShape(ctx, d) {
+            ctx.beginPath();
+            ctx.arc(d.x + d.w / 2, d.y + d.w / 2, d.w / 2, Math.PI, 0);
+            ctx.lineTo(d.x + d.w, d.y + d.h);
+            ctx.lineTo(d.x, d.y + d.h);
+            ctx.closePath();
+        }
+        drawDoorBack(ctx, index, color) {
+            const d = this.doors[index];
+            const glow = 70 * this.doorOpenAmount[index];
+            if (glow > 0) {
+                ctx.fillStyle = hexToRgba(color, glow / 255);
+                ctx.beginPath();
+                ctx.ellipse(d.x + d.w / 2, d.y + d.h / 2 - 2, (d.w + 28) / 2, (d.h + 16) / 2, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.fillStyle = "rgb(10, 8, 6)";
+            this.clipDoorShape(ctx, d);
+            ctx.fill();
+        }
+        drawDoorFront(ctx, index, color, label) {
+            const d = this.doors[index];
+            const panelHeight = Math.round(d.h * (1 - this.doorOpenAmount[index]));
+            if (panelHeight > 0) {
+                ctx.save();
+                this.clipDoorShape(ctx, d);
+                ctx.clip();
+                ctx.fillStyle = "rgb(120, 72, 32)";
+                ctx.fillRect(d.x, d.y, d.w, panelHeight);
+                ctx.strokeStyle = "rgb(85, 50, 20)";
+                ctx.lineWidth = 1;
+                for (let py = d.y + 8; py < d.y + panelHeight; py += 9) {
+                    ctx.beginPath();
+                    ctx.moveTo(d.x, py);
+                    ctx.lineTo(d.x + d.w, py);
+                    ctx.stroke();
+                }
+                ctx.fillStyle = "rgb(50, 30, 12)";
+                ctx.fillRect(d.x, d.y + panelHeight - 3, d.w, 3);
+                if (!this.isDoorOpen() && panelHeight === d.h) {
+                    ctx.fillStyle = "rgb(245, 205, 60)";
+                    ctx.beginPath();
+                    ctx.arc(d.x + d.w / 2, d.y + d.h / 2 + 3, 5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(d.x + d.w / 2, d.y + d.w / 2, d.w / 2, Math.PI, 0);
+            ctx.moveTo(d.x, d.y + d.w / 2);
+            ctx.lineTo(d.x, d.y + d.h);
+            ctx.moveTo(d.x + d.w, d.y + d.w / 2);
+            ctx.lineTo(d.x + d.w, d.y + d.h);
+            ctx.stroke();
+            ctx.lineWidth = 1;
+            ctx.fillStyle = color;
+            ctx.font = "bold 11px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(label, d.x + d.w / 2, d.y - 5);
+        }
+    }
+
+    // ===================== QUESTION SCREEN =====================
+    class QuestionScreen {
+        constructor(question, player, chest) {
+            this.question = question;
+            this.player = player;
+            this.chest = chest;
+            this.selected = 0;
+            this.answered = false;
+            this.correct = false;
+        }
+        moveUp() {
+            const count = this.question.options.length;
+            this.selected = (this.selected + count - 1) % count;
+        }
+        moveDown() {
+            this.selected = (this.selected + 1) % this.question.options.length;
+        }
+        answer() {
+            this.answered = true;
+            this.correct = this.question.isCorrect(this.selected);
+            return this.correct;
+        }
+        draw(ctx) {
+            ctx.fillStyle = "rgba(0, 0, 0, 0.63)";
+            ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+            ctx.font = "bold 21px sans-serif";
+            const boxWidth = 740;
+            const lines = wrapText(ctx, this.question.text, boxWidth - 60);
+            const optionCount = this.question.options.length;
+            const boxHeight = 104 + lines.length * 28 + optionCount * 52 + 70;
+            const boxX = (GAME_WIDTH - boxWidth) / 2;
+            const boxY = (GAME_HEIGHT - boxHeight) / 2;
+
+            ctx.fillStyle = "rgb(250, 246, 236)";
+            roundRect(ctx, boxX, boxY, boxWidth, boxHeight, 12);
+            ctx.fill();
+            ctx.strokeStyle = "rgb(150, 105, 50)";
+            ctx.lineWidth = 4;
+            roundRect(ctx, boxX, boxY, boxWidth, boxHeight, 12);
+            ctx.stroke();
+            ctx.lineWidth = 1;
+
+            ctx.textAlign = "center";
+            ctx.font = "bold 17px sans-serif";
+            ctx.fillStyle = "rgb(150, 90, 40)";
+            ctx.fillText("CHEST QUESTION", GAME_WIDTH / 2, boxY + 32);
+
+            ctx.font = "bold 14px sans-serif";
+            ctx.fillStyle = darkenHex(this.player.color, 0.72);
+            const pTitle = this.player.name === "P1" ? "Player 1" : "Player 2";
+            ctx.fillText(pTitle + " opened the chest and answers", GAME_WIDTH / 2, boxY + 54);
+
+            ctx.font = "bold 21px sans-serif";
+            ctx.fillStyle = "rgb(30, 30, 40)";
+            let y = boxY + 88;
+            for (const line of lines) {
+                ctx.fillText(line, GAME_WIDTH / 2, y);
+                y += 28;
+            }
+            y += 4;
+
+            for (let i = 0; i < optionCount; i++) {
+                const optX = boxX + 40;
+                const optW = boxWidth - 80;
+                const optH = 42;
+                let fill = "rgb(238, 236, 230)";
+                if (!this.answered && i === this.selected) {
+                    fill = "rgb(255, 222, 120)";
+                } else if (this.answered && this.question.isCorrect(i)) {
+                    fill = "rgb(140, 215, 140)";
+                } else if (this.answered && i === this.selected) {
+                    fill = "rgb(235, 130, 130)";
+                }
+                ctx.fillStyle = fill;
+                roundRect(ctx, optX, y, optW, optH, 6);
+                ctx.fill();
+                const isSel = (i === this.selected);
+                ctx.strokeStyle = isSel ? "rgb(60, 60, 60)" : "rgb(180, 175, 165)";
+                ctx.lineWidth = isSel ? 3 : 1;
+                roundRect(ctx, optX, y, optW, optH, 6);
+                ctx.stroke();
+                ctx.lineWidth = 1;
+
+                ctx.textAlign = "left";
+                ctx.fillStyle = "rgb(30, 30, 40)";
+                ctx.font = "bold 17px sans-serif";
+                const letter = String.fromCharCode(65 + i);
+                ctx.fillText(`${letter})  ${this.question.options[i]}`, optX + 18, y + 27);
+                y += optH + 10;
+            }
+
+            ctx.textAlign = "center";
+            const up = keyLabel(this.player.jumpKey);
+            const down = keyLabel(this.player.actionKey);
+            const confirm = keyLabel(this.player.rightKey);
+            const bottom = boxY + boxHeight;
+            if (!this.answered) {
+                ctx.font = "bold 14px sans-serif";
+                ctx.fillStyle = "rgb(90, 90, 100)";
+                ctx.fillText(`${up} ${down} : choose          ${confirm} : answer`, GAME_WIDTH / 2, bottom - 26);
+            } else {
+                ctx.font = "bold 17px sans-serif";
+                if (this.correct) {
+                    ctx.fillStyle = "rgb(30, 140, 50)";
+                    ctx.fillText("CORRECT! The chest is open: +1 key", GAME_WIDTH / 2, bottom - 46);
+                } else {
+                    ctx.fillStyle = "rgb(190, 40, 40)";
+                    ctx.fillText("WRONG! -1 life.  Correct answer: " + this.question.getCorrectAnswer(), GAME_WIDTH / 2, bottom - 46);
+                }
+                ctx.font = "bold 14px sans-serif";
+                ctx.fillStyle = "rgb(90, 90, 100)";
+                ctx.fillText(`${confirm} : continue`, GAME_WIDTH / 2, bottom - 20);
+            }
+        }
+    }
+
+    // ===================== MAIN GAME CONTROLLER =====================
+    class Game {
+        constructor() {
+            this.canvas = document.getElementById("gameCanvas");
+            this.ctx = this.canvas.getContext("2d");
+            this.input = new InputHandler();
+            this.questionBank = new QuestionBank();
+
+            this.state = State.MENU;
+            this.levelIndex = 0;
+            this.level = null;
+            this.player1 = null;
+            this.player2 = null;
+            this.lives = MAX_LIVES;
+            this.questionScreen = null;
+            this.message = null;
+            this.messageTime = 0;
+            this.lastDoorMessageTime = 0;
+            this.levelStartTime = 0;
+            this.animationFrame = 0;
+            this.exitPause = 0;
+
+            this.playButton = { x: 380, y: 466, w: 200, h: 48 };
+            this.playButtonHovered = false;
+            this.scale = 1;
+
+            this.backgroundImg = new Image();
+            this.backgroundImg.onload = () => {
+                if (this.level) this.level.buildStaticLayer(this.backgroundImg);
+            };
+            this.backgroundImg.src = "./background.jpg";
+
+            this.menuImg = new Image();
+            this.menuImg.src = "./menu.jpg";
+
+            this.loadLevel();
+            this.bindEvents();
+            this.resize();
+            this.lastTimestamp = 0;
+            this.accumulator = 0;
+            requestAnimationFrame((ts) => this.loop(ts));
+        }
+
+        bindEvents() {
+            window.addEventListener("resize", () => this.resize());
+            this.canvas.addEventListener("mousemove", (e) => {
+                const pt = this.toGame(e.clientX, e.clientY);
+                this.playButtonHovered = this.state === State.MENU && this.pointInRect(pt, this.playButton);
+                this.canvas.style.cursor = this.playButtonHovered ? "pointer" : "default";
+            });
+            this.canvas.addEventListener("mousedown", (e) => {
+                const pt = this.toGame(e.clientX, e.clientY);
+                if (this.state === State.MENU && this.pointInRect(pt, this.playButton)) {
+                    this.startGame(0);
+                }
+            });
+        }
+
+        resize() {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            this.scale = Math.min(w / GAME_WIDTH, h / GAME_HEIGHT);
+            const displayW = Math.floor(GAME_WIDTH * this.scale);
+            const displayH = Math.floor(GAME_HEIGHT * this.scale);
+            const dpr = window.devicePixelRatio || 1;
+            this.canvas.style.width = displayW + "px";
+            this.canvas.style.height = displayH + "px";
+            this.canvas.width = Math.floor(GAME_WIDTH * this.scale * dpr);
+            this.canvas.height = Math.floor(GAME_HEIGHT * this.scale * dpr);
+            this.ctx.setTransform(this.scale * dpr, 0, 0, this.scale * dpr, 0, 0);
+        }
+
+        toGame(clientX, clientY) {
+            const rect = this.canvas.getBoundingClientRect();
+            return {
+                x: (clientX - rect.left) / (rect.width / GAME_WIDTH),
+                y: (clientY - rect.top) / (rect.height / GAME_HEIGHT)
+            };
+        }
+
+        pointInRect(pt, r) {
+            return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
+        }
+
+        toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+        }
+
+        loadLevel() {
+            this.level = new Level(LEVEL_NAMES[this.levelIndex], LEVEL_MAPS[this.levelIndex]);
+            this.level.buildStaticLayer(this.backgroundImg);
+            const s1 = this.level.starts[0];
+            const s2 = this.level.starts[1];
+            this.player1 = new Player("P1", COLOR_P1, "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", s1.x, s1.y);
+            this.player2 = new Player("P2", COLOR_P2, "KeyA", "KeyD", "KeyW", "KeyS", s2.x, s2.y);
+            this.lives = MAX_LIVES;
+            this.questionScreen = null;
+            this.message = null;
+            this.levelStartTime = performance.now();
+        }
+
+        startGame(index) {
+            this.levelIndex = index;
+            this.loadLevel();
+            this.state = State.PLAYING;
+            this.playButtonHovered = false;
+            this.canvas.style.cursor = "default";
+        }
+
+        showMessage(text) {
+            this.message = text;
+            this.messageTime = performance.now();
+        }
+
+        loop(timestamp) {
+            if (!this.lastTimestamp) this.lastTimestamp = timestamp;
+            const dt = Math.min(50, timestamp - this.lastTimestamp);
+            this.lastTimestamp = timestamp;
+            this.accumulator += dt;
+
+            const step = 1000 / 60;
+            while (this.accumulator >= step) {
+                this.update();
+                this.accumulator -= step;
+            }
+            this.draw();
+            requestAnimationFrame((ts) => this.loop(ts));
+        }
+
+        update() {
+            this.animationFrame++;
+            if (this.input.wasJustPressed("F11")) {
+                this.toggleFullScreen();
+                this.input.endFrame();
+                return;
+            }
+            if (this.input.wasJustPressed("Escape")) {
+                if (this.state !== State.MENU) {
+                    this.state = State.MENU;
+                    this.questionScreen = null;
+                    this.message = null;
+                }
+                this.input.endFrame();
+                return;
+            }
+            switch (this.state) {
+                case State.MENU:
+                    if (this.input.wasJustPressed("Enter")) {
+                        this.startGame(0);
+                    }
+                    for (let i = 0; i < LEVEL_NAMES.length; i++) {
+                        if (this.input.wasJustPressed("Digit" + (i + 1))) {
+                            this.startGame(i);
+                        }
+                    }
+                    break;
+                case State.PLAYING:
+                    if (this.input.wasJustPressed("KeyR")) {
+                        this.loadLevel();
+                        this.showMessage("Level restarted.");
+                        break;
+                    }
+                    this.updatePlaying();
+                    break;
+                case State.QUESTION:
+                    this.updateQuestion();
+                    break;
+                case State.EXITING:
+                    this.updateExit();
+                    break;
+                case State.LEVEL_COMPLETE:
+                    if (this.input.wasJustPressed("Enter")) {
+                        if (this.levelIndex < LEVEL_NAMES.length - 1) {
+                            this.startGame(this.levelIndex + 1);
+                        } else {
+                            this.state = State.MENU;
+                        }
+                    }
+                    break;
+            }
+            this.input.endFrame();
+        }
+
+        updatePlaying() {
+            this.player1.update(this.input, this.level, this.player2);
+            this.player2.update(this.input, this.level, this.player1);
+            const pushedLever = this.level.updateMechanisms(this.player1, this.player2);
+            if (pushedLever) {
+                const name = mechanismColorName(pushedLever.letter);
+                this.showMessage(`The ${name} gate ${pushedLever.on ? "opens!" : "closes."}`);
+            }
+            this.level.updateDoors(false);
+
+            this.checkPool(this.player1);
+            this.checkPool(this.player2);
+            if (this.state !== State.PLAYING) return;
+
+            this.tryAction(this.player1);
+            if (this.state === State.PLAYING) this.tryAction(this.player2);
+            if (this.state === State.PLAYING) this.checkDoors();
+        }
+
+        checkPool(player) {
+            if (this.level.touchesPool(player.getBounds())) {
+                player.respawn();
+                const title = player.name === "P1" ? "Player 1" : "Player 2";
+                this.lives--;
+                if (this.lives <= 0) {
+                    this.loadLevel();
+                    this.showMessage("Out of lives! The level starts again.");
+                } else {
+                    this.showMessage(`${title} fell into the poison! -1 life`);
+                }
+            }
+        }
+
+        tryAction(player) {
+            if (!this.input.wasJustPressed(player.actionKey)) return;
+            for (const chest of this.level.chests) {
+                if (!chest.isOpen() && chest.isPlayerNear(player.getBounds())) {
+                    this.questionScreen = new QuestionScreen(this.questionBank.next(), player, chest);
+                    this.state = State.QUESTION;
+                    return;
+                }
+            }
+        }
+
+        updateQuestion() {
+            const p = this.questionScreen.player;
+            if (!this.questionScreen.answered) {
+                if (this.input.wasJustPressed(p.jumpKey)) this.questionScreen.moveUp();
+                if (this.input.wasJustPressed(p.actionKey)) this.questionScreen.moveDown();
+                if (this.input.wasJustPressed(p.rightKey)) {
+                    if (this.questionScreen.answer()) {
+                        this.questionScreen.chest.open();
+                    } else {
+                        this.lives--;
+                    }
+                }
+            } else if (this.input.wasJustPressed(p.rightKey)) {
+                const wasCorrect = this.questionScreen.correct;
+                this.questionScreen = null;
+                this.state = State.PLAYING;
+                if (this.lives <= 0) {
+                    this.loadLevel();
+                    this.showMessage("Out of lives! The level starts again.");
+                } else if (wasCorrect && this.level.isDoorOpen()) {
+                    this.showMessage("All keys collected! The doors are open - go to your own door!");
+                } else if (wasCorrect) {
+                    this.showMessage(`You got a key! (${this.level.getKeyCount()} / ${this.level.getChestCount()})`);
+                } else {
+                    this.showMessage("Wrong answer: -1 life. You can try the chest again.");
+                }
+            }
+        }
+
+        checkDoors() {
+            const d1 = this.level.doors[0];
+            const d2 = this.level.doors[1];
+            const p1Home = rectIntersects(d1, this.player1.getBounds());
+            const p2Home = rectIntersects(d2, this.player2.getBounds());
+            const p1Wrong = rectIntersects(d2, this.player1.getBounds());
+            const p2Wrong = rectIntersects(d1, this.player2.getBounds());
+
+            if (this.level.isDoorOpen() && p1Home && p2Home) {
+                if (this.level.areDoorsFullyOpen()) {
+                    this.state = State.EXITING;
+                    this.exitPause = 0;
+                }
+                return;
+            }
+            if (!p1Home && !p2Home && !p1Wrong && !p2Wrong) return;
+            const now = performance.now();
+            if (now - this.lastDoorMessageTime < MESSAGE_TIME_MS) return;
+            this.lastDoorMessageTime = now;
+            if (p1Wrong) {
+                this.showMessage("Player 1, your door is the BLUE one!");
+            } else if (p2Wrong) {
+                this.showMessage("Player 2, your door is the ORANGE one!");
+            } else if (!this.level.isDoorOpen()) {
+                const missing = this.level.getChestCount() - this.level.getKeyCount();
+                this.showMessage(`The doors are locked! ${missing} more key${missing === 1 ? "" : "s"} needed.`);
+            } else {
+                this.showMessage("Both players must stand in their own doors!");
+            }
+        }
+
+        updateExit() {
+            this.player1.enterDoor(this.level.doors[0]);
+            this.player2.enterDoor(this.level.doors[1]);
+            if (this.player1.hasDisappeared() && this.player2.hasDisappeared()) {
+                this.level.updateDoors(true);
+                if (this.level.areDoorsFullyClosed()) {
+                    this.exitPause++;
+                    if (this.exitPause > 30) {
+                        this.state = State.LEVEL_COMPLETE;
+                    }
+                }
+            }
+        }
+
+        // ===================== DRAWING =====================
+        draw() {
+            const ctx = this.ctx;
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+            ctx.clip();
+
+            if (this.state === State.MENU) {
+                this.drawMenu(ctx);
+            } else {
+                const insideDoors = this.state === State.EXITING || this.state === State.LEVEL_COMPLETE;
+                this.level.draw(ctx, this.animationFrame);
+                if (this.levelIndex === 0) this.drawTutorial(ctx);
+                if (!insideDoors) this.level.drawDoorFronts(ctx);
+                if (this.state === State.PLAYING) this.drawActionHints(ctx);
+                this.player1.draw(ctx);
+                this.player2.draw(ctx);
+                if (insideDoors) this.level.drawDoorFronts(ctx);
+                this.drawStatus(ctx);
+                if (this.state === State.PLAYING) {
+                    this.drawTip(ctx);
+                    this.drawMessage(ctx);
+                } else if (this.state === State.QUESTION && this.questionScreen) {
+                    this.questionScreen.draw(ctx);
+                } else if (this.state === State.LEVEL_COMPLETE) {
+                    this.drawLevelComplete(ctx);
+                }
+            }
+            ctx.restore();
+        }
+
+        drawMenu(ctx) {
+            if (this.menuImg && this.menuImg.complete && this.menuImg.naturalWidth > 0) {
+                ctx.drawImage(this.menuImg, 0, 0, GAME_WIDTH, GAME_HEIGHT);
+            } else {
+                drawFallbackMenuBackground(ctx);
+            }
+
+            // Rising golden lights
+            for (let i = 0; i < 28; i++) {
+                const speed = 0.35 + (i % 5) * 0.09;
+                const life = ((this.animationFrame * speed + i * 41) % 240) / 240;
+                const side = ((i * 37) % 21 - 10) / 10;
+                const x = 480 + side * life * 130 + Math.sin(this.animationFrame * 0.03 + i) * 5;
+                const y = 392 - life * 240;
+                const fade = Math.min(1, life * 8) * (1 - life);
+                const size = 1.2 + (i % 3) * 0.7;
+                ctx.fillStyle = `rgba(255, 200, 110, ${0.24 * fade})`;
+                ctx.beginPath();
+                ctx.arc(x, y, size * 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = `rgba(255, 236, 170, ${0.9 * fade})`;
+                ctx.beginPath();
+                ctx.arc(x, y, size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Golden Title
+            ctx.save();
+            ctx.font = "bold 60px Georgia, serif";
+            ctx.textAlign = "center";
+            ctx.lineJoin = "round";
+            ctx.strokeStyle = "rgba(255, 190, 90, 0.22)";
+            ctx.lineWidth = 12;
+            ctx.strokeText("KNOWLEDGE CHESTS", GAME_WIDTH / 2, 98);
+            ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+            ctx.fillText("KNOWLEDGE CHESTS", GAME_WIDTH / 2 + 3, 102);
+            const titleGrad = ctx.createLinearGradient(0, 52, 0, 98);
+            titleGrad.addColorStop(0, "rgb(255, 246, 205)");
+            titleGrad.addColorStop(1, "rgb(212, 146, 48)");
+            ctx.fillStyle = titleGrad;
+            ctx.fillText("KNOWLEDGE CHESTS", GAME_WIDTH / 2, 98);
+            ctx.strokeStyle = "rgb(92, 56, 16)";
+            ctx.lineWidth = 1.4;
+            ctx.strokeText("KNOWLEDGE CHESTS", GAME_WIDTH / 2, 98);
+            ctx.restore();
+
+            // Subtitle
+            ctx.textAlign = "center";
+            ctx.font = "italic 19px Georgia, serif";
+            ctx.fillStyle = "rgba(0, 0, 0, 0.67)";
+            ctx.fillText("A two-player educational game about religious knowledge", GAME_WIDTH / 2, 128);
+            ctx.fillStyle = "rgb(236, 222, 190)";
+            ctx.fillText("A two-player educational game about religious knowledge", GAME_WIDTH / 2, 127);
+
+            // PLAY Button
+            const pb = this.playButton;
+            const btnGrad = ctx.createLinearGradient(0, pb.y, 0, pb.y + pb.h);
+            if (this.playButtonHovered) {
+                btnGrad.addColorStop(0, "rgb(46, 140, 110)");
+                btnGrad.addColorStop(1, "rgb(20, 90, 70)");
+            } else {
+                btnGrad.addColorStop(0, "rgb(24, 96, 78)");
+                btnGrad.addColorStop(1, "rgb(10, 52, 44)");
+            }
+            ctx.fillStyle = btnGrad;
+            roundRect(ctx, pb.x, pb.y, pb.w, pb.h, 8);
+            ctx.fill();
+            ctx.strokeStyle = "rgb(222, 178, 96)";
+            ctx.lineWidth = 2.5;
+            roundRect(ctx, pb.x, pb.y, pb.w, pb.h, 8);
+            ctx.stroke();
+
+            ctx.fillStyle = "rgb(222, 178, 96)";
+            drawStar8(ctx, pb.x + 28, pb.y + pb.h / 2, 7);
+            ctx.fill();
+            drawStar8(ctx, pb.x + pb.w - 28, pb.y + pb.h / 2, 7);
+            ctx.fill();
+
+            ctx.font = "bold 28px Georgia, serif";
+            ctx.fillStyle = "rgb(255, 240, 205)";
+            ctx.fillText("PLAY", GAME_WIDTH / 2, pb.y + 34);
+
+            ctx.font = "14px sans-serif";
+            ctx.fillStyle = "rgb(205, 195, 172)";
+            ctx.fillText("Click PLAY or press ENTER   ·   Keys 1-9: choose a level", GAME_WIDTH / 2, pb.y + pb.h + 26);
+            ctx.fillStyle = "rgb(160, 152, 136)";
+            ctx.fillText("F11: full screen / window   ·   ESC: menu", GAME_WIDTH / 2, pb.y + pb.h + 46);
+        }
+
+        drawActionHints(ctx) {
+            for (const chest of this.level.chests) {
+                if (!chest.isOpen()) {
+                    const obj = chest.bounds;
+                    let hintY = obj.y + obj.h - 70;
+                    ctx.font = "bold 13px sans-serif";
+                    ctx.textAlign = "center";
+                    for (const p of [this.player1, this.player2]) {
+                        if (chest.isPlayerNear(p.getBounds())) {
+                            const text = keyLabel(p.actionKey) + " OPEN";
+                            const tw = ctx.measureText(text).width;
+                            const bx = obj.x + obj.w / 2 - (tw + 16) / 2;
+                            ctx.fillStyle = "rgba(0, 0, 0, 0.67)";
+                            roundRect(ctx, bx, hintY, tw + 16, 20, 4);
+                            ctx.fill();
+                            ctx.strokeStyle = p.color;
+                            ctx.lineWidth = 1;
+                            roundRect(ctx, bx, hintY, tw + 16, 20, 4);
+                            ctx.stroke();
+                            ctx.fillStyle = p.color;
+                            ctx.fillText(text, obj.x + obj.w / 2, hintY + 15);
+                            hintY -= 24;
+                        }
+                    }
+                }
+            }
+        }
+
+        drawStatus(ctx) {
+            ctx.fillStyle = "rgba(0, 0, 0, 0.67)";
+            roundRect(ctx, 8, 3, 472, 26, 5);
+            ctx.fill();
+            ctx.textAlign = "left";
+            ctx.font = "bold 14px sans-serif";
+            ctx.fillStyle = "rgb(255, 215, 100)";
+            ctx.fillText(`Level ${this.levelIndex + 1} / ${LEVEL_NAMES.length}`, 18, 21);
+            ctx.fillStyle = "#fff";
+            ctx.fillText("Lives", 118, 21);
+            for (let i = 0; i < MAX_LIVES; i++) {
+                this.drawHeart(ctx, 162 + i * 22, 8, i < this.lives);
+            }
+            this.drawKeyIcon(ctx, 240, 16);
+            ctx.fillStyle = "#fff";
+            ctx.fillText(`${this.level.getKeyCount()} / ${this.level.getChestCount()}`, 274, 21);
+            ctx.fillStyle = "rgb(170, 165, 150)";
+            ctx.fillText("R: restart   ESC: menu", 312, 21);
+        }
+
+        drawHeart(ctx, x, y, full) {
+            ctx.fillStyle = full ? "rgb(230, 50, 60)" : "rgb(90, 90, 100)";
+            ctx.beginPath();
+            ctx.arc(x + 4.5, y + 4.5, 4.5, 0, Math.PI * 2);
+            ctx.arc(x + 11.5, y + 4.5, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(x + 1, y + 6);
+            ctx.lineTo(x + 15, y + 6);
+            ctx.lineTo(x + 8, y + 15);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        drawKeyIcon(ctx, x, y) {
+            ctx.strokeStyle = "rgb(245, 205, 60)";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(x + 5, y, 5, 0, Math.PI * 2);
+            ctx.moveTo(x + 10, y);
+            ctx.lineTo(x + 24, y);
+            ctx.moveTo(x + 19, y);
+            ctx.lineTo(x + 19, y + 5);
+            ctx.moveTo(x + 24, y);
+            ctx.lineTo(x + 24, y + 5);
+            ctx.stroke();
+            ctx.lineWidth = 1;
+        }
+
+        tipVisible() {
+            return performance.now() - this.levelStartTime < TIP_TIME_MS;
+        }
+
+        drawTip(ctx) {
+            if (!this.tipVisible()) return;
+            const boxW = 760;
+            const boxX = GAME_WIDTH / 2 - boxW / 2;
+            ctx.font = "15px sans-serif";
+            const lines = wrapText(ctx, LEVEL_TIPS[this.levelIndex], boxW - 40);
+            const boxH = 44 + lines.length * 20;
+            ctx.fillStyle = "rgba(0, 0, 0, 0.78)";
+            roundRect(ctx, boxX, 40, boxW, boxH, 8);
+            ctx.fill();
+            ctx.strokeStyle = "rgb(200, 165, 90)";
+            ctx.lineWidth = 1;
+            roundRect(ctx, boxX, 40, boxW, boxH, 8);
+            ctx.stroke();
+
+            ctx.textAlign = "center";
+            ctx.font = "bold 18px sans-serif";
+            ctx.fillStyle = "rgb(255, 215, 100)";
+            ctx.fillText(this.level.name, GAME_WIDTH / 2, 64);
+            ctx.font = "15px sans-serif";
+            ctx.fillStyle = "#fff";
+            let y = 86;
+            for (const line of lines) {
+                ctx.fillText(line, GAME_WIDTH / 2, y);
+                y += 20;
+            }
+        }
+
+        drawMessage(ctx) {
+            if (!this.message || performance.now() - this.messageTime > MESSAGE_TIME_MS) return;
+            ctx.font = "bold 16px sans-serif";
+            const tw = ctx.measureText(this.message).width;
+            const bx = GAME_WIDTH / 2 - (tw + 40) / 2;
+            const by = this.tipVisible() ? 140 : 40;
+            ctx.fillStyle = "rgba(0, 0, 0, 0.73)";
+            roundRect(ctx, bx, by, tw + 40, 34, 7);
+            ctx.fill();
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#fff";
+            ctx.fillText(this.message, GAME_WIDTH / 2, by + 23);
+        }
+
+        drawLevelComplete(ctx) {
+            ctx.fillStyle = "rgba(0, 0, 0, 0.63)";
+            ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+            ctx.fillStyle = "rgb(250, 246, 236)";
+            roundRect(ctx, 230, 190, 500, 190, 12);
+            ctx.fill();
+            ctx.strokeStyle = "rgb(150, 105, 50)";
+            ctx.lineWidth = 4;
+            roundRect(ctx, 230, 190, 500, 190, 12);
+            ctx.stroke();
+            ctx.lineWidth = 1;
+
+            const last = this.levelIndex === LEVEL_NAMES.length - 1;
+            ctx.textAlign = "center";
+            ctx.font = "bold 30px sans-serif";
+            ctx.fillStyle = "rgb(30, 140, 50)";
+            ctx.fillText(last ? "ALL LEVELS COMPLETE!" : `LEVEL ${this.levelIndex + 1} COMPLETE!`, GAME_WIDTH / 2, 250);
+            ctx.font = "17px sans-serif";
+            ctx.fillStyle = "rgb(30, 30, 40)";
+            ctx.fillText(last ? `You finished all ${LEVEL_NAMES.length} levels. Well done!`
+                              : "Both players reached their own doors. Well done!", GAME_WIDTH / 2, 292);
+            ctx.font = "bold 16px sans-serif";
+            ctx.fillStyle = "rgb(200, 110, 0)";
+            ctx.fillText(last ? "Press ENTER to return to the menu" : "Press ENTER for the next level", GAME_WIDTH / 2, 345);
+        }
+
+        drawTutorial(ctx) {
+            const x = 36, y = 146, w = 600, h = 248;
+            this.drawBoard(ctx, x, y, w, h);
+            ctx.textAlign = "center";
+            ctx.font = "bold 18px sans-serif";
+            ctx.fillStyle = "rgb(255, 215, 100)";
+            ctx.fillText("HOW TO PLAY", x + w / 2, y + 28);
+            drawStar8(ctx, x + w / 2 - 82, y + 22, 6);
+            ctx.fill();
+            drawStar8(ctx, x + w / 2 + 82, y + 22, 6);
+            ctx.fill();
+            this.drawPlayerControls(ctx, x + 165, y + 34, "PLAYER 1", COLOR_P1, "←", "→", "↑", "↓");
+            this.drawPlayerControls(ctx, x + 445, y + 34, "PLAYER 2", COLOR_P2, "A", "D", "W", "S");
+            ctx.font = "14px sans-serif";
+            ctx.fillStyle = "rgb(220, 212, 192)";
+            ctx.fillText("Questions: choose with ↑ ↓ (W S), answer with → (D)", x + w / 2, y + h - 34);
+            ctx.fillText("A wrong answer costs one of your 3 shared lives.", x + w / 2, y + h - 14);
+
+            const sx = 700, sy = 398, sw = 216, sh = 52;
+            this.drawBoard(ctx, sx, sy, sw, sh);
+            ctx.font = "13px sans-serif";
+            ctx.fillStyle = "rgb(235, 228, 210)";
+            ctx.fillText("All keys open the doors.", sx + sw / 2, sy + 21);
+            ctx.fillText("Go into YOUR OWN door!", sx + sw / 2, sy + 39);
+        }
+
+        drawBoard(ctx, x, y, w, h) {
+            ctx.fillStyle = "rgba(12, 9, 6, 0.69)";
+            roundRect(ctx, x, y, w, h, 7);
+            ctx.fill();
+            ctx.strokeStyle = "rgb(200, 160, 88)";
+            ctx.lineWidth = 2;
+            roundRect(ctx, x, y, w, h, 7);
+            ctx.stroke();
+            ctx.strokeStyle = "rgba(200, 160, 88, 0.35)";
+            ctx.lineWidth = 1;
+            roundRect(ctx, x + 5, y + 5, w - 10, h - 10, 5);
+            ctx.stroke();
+        }
+
+        drawPlayerControls(ctx, cx, topY, title, color, lk, rk, jk, ak) {
+            ctx.textAlign = "center";
+            ctx.font = "bold 17px sans-serif";
+            ctx.fillStyle = color;
+            ctx.fillText(title, cx, topY + 18);
+
+            const left = cx - 85;
+            this.drawKeyCap(ctx, left, topY + 30, lk);
+            this.drawKeyCap(ctx, left + 42, topY + 30, rk);
+            this.drawKeyLabel(ctx, "Walk", left + 98, topY + 53);
+
+            this.drawKeyCap(ctx, left + 21, topY + 74, jk);
+            this.drawKeyLabel(ctx, "Jump", left + 98, topY + 97);
+
+            this.drawKeyCap(ctx, left + 21, topY + 118, ak);
+            this.drawKeyLabel(ctx, "Open chest", left + 98, topY + 141);
+        }
+
+        drawKeyCap(ctx, x, y, text) {
+            ctx.fillStyle = "rgb(120, 115, 105)";
+            roundRect(ctx, x, y + 3, 36, 34, 4);
+            ctx.fill();
+            ctx.fillStyle = "rgb(238, 232, 220)";
+            roundRect(ctx, x, y, 36, 34, 4);
+            ctx.fill();
+            ctx.textAlign = "center";
+            ctx.font = "bold 17px sans-serif";
+            ctx.fillStyle = "rgb(40, 40, 45)";
+            ctx.fillText(text, x + 18, y + 23);
+        }
+
+        drawKeyLabel(ctx, text, x, y) {
+            ctx.textAlign = "left";
+            ctx.font = "17px sans-serif";
+            ctx.fillStyle = "rgb(235, 230, 215)";
+            ctx.fillText(text, x, y);
+        }
+    }
+
+    window.addEventListener("load", () => {
+        new Game();
+    });
+})();
+</script>
+</body>
+</html>
